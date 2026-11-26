@@ -1,0 +1,140 @@
+# =============================================================================
+# Predictive Maintenance ML Pipeline - Configuration
+# -----------------------------------------------------------------------------
+# Every setting the pipeline uses lives here, so experiments can be run by
+# editing this file instead of the code. Section references (e.g. "EDA §3.4")
+# point to the explanation in eda.ipynb.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. Paths
+# -----------------------------------------------------------------------------
+paths:
+  raw_csv: data/proj_machine_readings.csv   # source data provided with the project
+  sqlite_db: data/machine_readings.db       # SQLite database created from the CSV
+  model_dir: saved_model                    # trained models (.joblib) are saved here
+  results_dir: saved_model/results          # metrics tables and plots
+
+# -----------------------------------------------------------------------------
+# 2. Data ingestion (SQLite)
+# -----------------------------------------------------------------------------
+ingestion:
+  table_name: machine_readings
+  rebuild_db: false          # true = recreate the SQLite table from the CSV on every run
+  timestamp_col: timestamp
+  timestamp_format: mixed    # handles both "2025-01-01 00:00:00" and Excel's "1/1/2025 0:00"
+  dayfirst: true
+
+# -----------------------------------------------------------------------------
+# 3. Columns
+# -----------------------------------------------------------------------------
+columns:
+  target: maintenance_required
+  id_cols: [timestamp, machine_id]          # identifiers - never used as features (EDA §12)
+  sensor_cols: [temperature, vibration, humidity, pressure, energy_consumption]
+  # Derived columns define the target (EDA §10) -> data leakage if used as features.
+  derived_cols: [machine_status, anomaly_flag, predicted_remaining_life,
+                 failure_type, downtime_risk]
+
+# -----------------------------------------------------------------------------
+# 4. Cleaning
+# -----------------------------------------------------------------------------
+cleaning:
+  drop_duplicates: true
+  # Negative vibration readings are sign-flipped real values (EDA §3.4).
+  # Options: abs   -> take the absolute value (recommended)
+  #          median -> set to NaN and impute with the median (EDA_V1 approach)
+  negative_vibration_strategy: abs
+  # Temperature is missing completely at random (EDA §3.5).
+  # Imputation happens inside the sklearn Pipeline, fitted on the training split only.
+  temperature_impute_strategy: median        # median | mean
+  add_missing_indicator: true                # adds temperature_missing (0/1)
+
+# -----------------------------------------------------------------------------
+# 5. Feature engineering
+# -----------------------------------------------------------------------------
+features:
+  # Which columns the models may use (EDA §11):
+  #   sensors -> sensor readings + engineered features (realistic, default)
+  #   all     -> also includes the derived columns (leaky, reference only)
+  feature_set: sensors
+  # Threshold flags matching the plant's anomaly rule (EDA §10).
+  threshold_flags:
+    enabled: true
+    temperature: 90.0       # temp_over_90 = temperature > 90 °C
+    vibration: 80.0         # vib_over_80  = vibration > 80 mm/s
+  # Distance to the thresholds (temperature - 90, vibration - 80).
+  threshold_distance: true
+
+# -----------------------------------------------------------------------------
+# 6. Train / test split and cross-validation  (EDA §5, §12)
+# -----------------------------------------------------------------------------
+split:
+  test_size: 0.2
+  stratify: true             # keeps the ~80/20 class ratio in both splits
+  random_state: 42
+
+cv:
+  n_splits: 5                # StratifiedKFold on the training set
+  shuffle: true
+  random_state: 42
+  scoring: recall            # metric GridSearchCV optimises: recall | f1 | average_precision
+  n_jobs: -1                 # use all CPU cores
+
+# -----------------------------------------------------------------------------
+# 7. Models
+# -----------------------------------------------------------------------------
+# Each model has: enabled flag, whether it needs feature scaling, fixed params,
+# and a param_grid for GridSearchCV. Grid keys use the "model__" prefix because
+# the model is the step named "model" inside the sklearn Pipeline.
+models:
+  logistic_regression:
+    enabled: true
+    scale_features: true     # linear model -> needs StandardScaler
+    params:
+      max_iter: 1000
+      class_weight: balanced
+      solver: liblinear
+    param_grid:
+      model__C: [0.01, 0.1, 1.0, 10.0]     # inverse regularisation strength
+      model__l1_ratio: [0.0, 1.0]          # 0 = L2 (ridge), 1 = L1 (lasso, can drop noise features)
+
+  random_forest:
+    enabled: true
+    scale_features: false    # tree model -> scaling not needed
+    params:
+      class_weight: balanced
+      random_state: 42
+      n_jobs: -1
+    param_grid:
+      model__n_estimators: [100, 200]
+      model__max_depth: [5, 10, null]
+      model__min_samples_leaf: [1, 5, 20]
+
+  gradient_boosting:
+    enabled: true
+    scale_features: false
+    params:
+      random_state: 42
+      class_weight: balanced
+    param_grid:
+      model__learning_rate: [0.05, 0.1]
+      model__max_iter: [100, 200]
+      model__max_depth: [3, 6, null]
+
+# -----------------------------------------------------------------------------
+# 8. Evaluation
+# -----------------------------------------------------------------------------
+evaluation:
+  metrics: [recall, precision, f1, roc_auc, average_precision, accuracy]
+  primary_metric: recall           # used to pick the best model
+  decision_threshold: 0.5          # lower it to trade precision for higher recall
+  save_confusion_matrix: true
+  save_feature_importance: true
+  top_n_features: 10
+
+# -----------------------------------------------------------------------------
+# 9. Logging
+# -----------------------------------------------------------------------------
+logging:
+  level: INFO                      # DEBUG | INFO | WARNING | ERROR

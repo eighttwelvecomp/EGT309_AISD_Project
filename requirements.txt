@@ -1,0 +1,20 @@
+# --- Data handling & analysis ---
+numpy==2.5.5
+pandas==3.1.1
+scipy==1.18.1
+
+# --- Machine learning ---
+scikit-learn==1.9.1
+joblib==1.6.0
+
+# --- Visualisation ---
+matplotlib==3.11.2
+seaborn==0.13.2
+
+# --- Configuration ---
+PyYAML==6.0.4
+
+# --- Development environment (EDA notebook) ---
+jupyterlab==4.6.6
+ipykernel==7.4.0
+nbconvert==7.17.2
