@@ -1,0 +1,11 @@
+.git
+.gitignore
+.vscode
+.ipynb_checkpoints
+**/__pycache__
+**/*.pyc
+saved_model/*
+data/*.db
+EDA_V1.ipynb
+data/cleaned_machine_data.csv
+*.zip
