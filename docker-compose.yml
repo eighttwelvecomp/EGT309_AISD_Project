@@ -1,0 +1,32 @@
+services:
+  # ---------------------------------------------------------------------------
+  # Development environment: JupyterLab for eda.ipynb
+  #   docker compose up eda        -> open http://localhost:8888
+  # The project folder is mounted, so notebook edits are saved on your PC.
+  # ---------------------------------------------------------------------------
+  eda:
+    build: .
+    image: predictive-maintenance:latest
+    container_name: pm-eda
+    ports:
+      - "127.0.0.1:8888:8888"     # only reachable from this computer
+    volumes:
+      - .:/app
+    command: >
+      jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root
+      --IdentityProvider.token='' --ServerApp.root_dir=/app
+
+  # ---------------------------------------------------------------------------
+  # Deployment: run the full ML pipeline once
+  #   docker compose run --rm pipeline
+  # Trained models and results are written to ./saved_model on your PC.
+  # ---------------------------------------------------------------------------
+  pipeline:
+    build: .
+    image: predictive-maintenance:latest
+    container_name: pm-pipeline
+    volumes:
+      - ./data:/app/data
+      - ./saved_model:/app/saved_model
+      - ./config.yaml:/app/config.yaml    # edit config without rebuilding the image
+    command: ["bash", "run.sh"]
