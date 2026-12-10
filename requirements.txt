@@ -18,3 +18,6 @@ PyYAML==6.0.4
 jupyterlab==4.6.6
 ipykernel==7.4.0
 nbconvert==7.17.2
+
+# --- Assistant ---
+ipywidgets>=8.1,<9
