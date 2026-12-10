@@ -12,8 +12,8 @@
 paths:
   raw_csv: data/proj_machine_readings.csv   # source data provided with the project
   sqlite_db: data/machine_readings.db       # SQLite database created from the CSV
-  model_dir: saved_model                    # trained models (.joblib) are saved here
-  results_dir: saved_model/results          # comparison + leakage tables; one subfolder per model
+  model_dir: saved_models                    # trained models (.joblib) are saved here
+  results_dir: saved_models/results          # comparison + leakage tables; one subfolder per model
 
 # -----------------------------------------------------------------------------
 # 2. Data ingestion (SQLite)
