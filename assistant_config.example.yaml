@@ -1,0 +1,9 @@
+# Copy to assistant_config.yaml; use your provider's complete chat-completions URL.
+# Example URL format: https://YOUR_PROVIDER/v1/chat/completions
+endpoint: ""
+model: "YOUR_MODEL_ID"
+# Most compatible providers use max_tokens; some models need max_completion_tokens.
+token_parameter: max_tokens
+chat_max_tokens: 1500
+complete_max_tokens: 600
+# Do not store the API key here. The notebook prompts for it without displaying it.
