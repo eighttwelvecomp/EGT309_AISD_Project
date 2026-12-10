@@ -10,8 +10,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, average_precision_score,
-                             classification_report, f1_score, precision_score, recall_score,
-                             roc_auc_score)
+                             classification_report, f1_score, precision_recall_curve,
+                             precision_score, recall_score, roc_auc_score)
 from sklearn.pipeline import Pipeline
 
 logger = logging.getLogger(__name__)
@@ -103,6 +103,38 @@ class ModelEvaluator:
         plt.close(fig)
         return importance
 
+    def save_precision_recall_curve(self, models: Dict[str, Pipeline],
+                                    X: pd.DataFrame, y: pd.Series) -> None:
+        """Plot the precision-recall curve of every model on one chart.
+
+        Each point on a curve is one decision threshold. The dot marks the threshold
+        actually used (evaluation.decision_threshold), i.e. the values in metrics.csv.
+        The dashed line is the share of maintenance rows: a model that guesses at
+        random scores this precision at every recall.
+        """
+        threshold = self.cfg["decision_threshold"]
+        fig, ax = plt.subplots(figsize=(7, 5))
+        for name, model in models.items():
+            proba = model.predict_proba(X)[:, 1]
+            precision, recall, _ = precision_recall_curve(y, proba)
+            ap = average_precision_score(y, proba)
+            line, = ax.plot(recall, precision, lw=2, label=f"{name} (AP = {ap:.3f})")
+            y_pred = (proba >= threshold).astype(int)
+            ax.scatter(recall_score(y, y_pred), precision_score(y, y_pred, zero_division=0),
+                       color=line.get_color(), s=60, zorder=3, edgecolor="black")
+        ax.axhline(y.mean(), color="grey", ls="--", lw=1,
+                   label=f"random guess (precision = {y.mean():.2f})")
+        ax.set_xlabel("Recall (share of maintenance cases caught)")
+        ax.set_ylabel("Precision (share of alerts that are correct)")
+        ax.set_title(f"Precision-recall curves (dot = threshold {threshold})")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1.05)
+        ax.legend(loc="lower left")
+        ax.grid(alpha=0.3)
+        fig.tight_layout()
+        fig.savefig(self.results_dir / "precision_recall_curve.png", dpi=120)
+        plt.close(fig)
+
     def evaluate_all(self, models: Dict[str, Pipeline],
                      X: pd.DataFrame, y: pd.Series) -> pd.DataFrame:
         """Evaluate every model, save plots and a comparison table, and return the table."""
@@ -112,7 +144,6 @@ class ModelEvaluator:
             report = classification_report(y, self.predict(model, X), zero_division=0,
                                            target_names=["No maint.", "Maint."], digits=3)
             logger.info("%s test-set report:\n%s", name, report)
-            (self.model_dir(name) / "classification_report.txt").write_text(report, encoding="utf-8")
             pd.DataFrame([rows[name]]).round(4).to_csv(self.model_dir(name) / "metrics.csv", index=False)
             if self.cfg["save_confusion_matrix"]:
                 self.save_confusion_matrix(name, model, X, y)
@@ -124,5 +155,7 @@ class ModelEvaluator:
                    .sort_values(self.cfg["primary_metric"], ascending=False)
                    .round(4))
         results.to_csv(self.results_dir / "model_comparison.csv")
+        if self.cfg.get("save_precision_recall_curve", True):
+            self.save_precision_recall_curve(models, X, y)
         logger.info("Results saved to %s", self.results_dir)
         return results
