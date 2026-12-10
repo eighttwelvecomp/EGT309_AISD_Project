@@ -6,7 +6,8 @@
 **/*.pyc
 saved_models/*
 data/*.db
-EDA_V1.ipynb
+eda.ipynb
+.env.*
 data/cleaned_machine_data.csv
 *.zip
 assistant_config.yaml
