@@ -13,7 +13,7 @@ paths:
   raw_csv: data/proj_machine_readings.csv   # source data provided with the project
   sqlite_db: data/machine_readings.db       # SQLite database created from the CSV
   model_dir: saved_model                    # trained models (.joblib) are saved here
-  results_dir: saved_model/results          # metrics tables and plots
+  results_dir: saved_model/results          # comparison + leakage tables; one subfolder per model
 
 # -----------------------------------------------------------------------------
 # 2. Data ingestion (SQLite)
@@ -31,10 +31,9 @@ ingestion:
 columns:
   target: maintenance_required
   id_cols: [timestamp, machine_id]          # identifiers - never used as features (EDA §12)
+  # Raw sensor readings: the reference set for the leakage check (section 5b).
+  # The columns the models train on are listed in features.model_columns.
   sensor_cols: [temperature, vibration, humidity, pressure, energy_consumption]
-  # Derived columns define the target (EDA §10) -> data leakage if used as features.
-  derived_cols: [machine_status, anomaly_flag, predicted_remaining_life,
-                 failure_type, downtime_risk]
 
 # -----------------------------------------------------------------------------
 # 4. Cleaning
@@ -49,15 +48,16 @@ cleaning:
   # Imputation happens inside the sklearn Pipeline, fitted on the training split only.
   temperature_impute_strategy: median        # median | mean
   add_missing_indicator: true                # adds temperature_missing (0/1)
+  # The cleaned + feature-engineered data is saved as a table in the SQLite DB.
+  # Temperature stays un-imputed there: the median is learned from the
+  # training split inside the model pipeline to avoid data leakage.
+  save_cleaned: true
+  cleaned_table: cleaned_readings
 
 # -----------------------------------------------------------------------------
 # 5. Feature engineering
 # -----------------------------------------------------------------------------
 features:
-  # Which columns the models may use (EDA §11):
-  #   sensors -> sensor readings + engineered features (realistic, default)
-  #   all     -> also includes the derived columns (leaky, reference only)
-  feature_set: sensors
   # Threshold flags matching the plant's anomaly rule (EDA §10).
   threshold_flags:
     enabled: true
@@ -65,6 +65,44 @@ features:
     vibration: 80.0         # vib_over_80  = vibration > 80 mm/s
   # Distance to the thresholds (temperature - 90, vibration - 80).
   threshold_distance: true
+  # The columns the models train on. Left out because they define the target or
+  # mirror it (EDA §10-11): machine_status, anomaly_flag, predicted_remaining_life,
+  # downtime_risk, failure_type.
+  # If you switch off an engineered feature, also remove its columns here.
+  model_columns:
+    - temperature
+    - vibration
+    - humidity
+    - pressure
+    - energy_consumption
+    - temperature_missing
+    - temp_over_90
+    - vib_over_80
+    - temp_dist_to_limit
+    - vib_dist_to_limit
+
+# -----------------------------------------------------------------------------
+# 5b. Data-driven leakage check  (src/leakage.py, EDA §11)
+# -----------------------------------------------------------------------------
+# REPORT ONLY: scores every column on the training split and warns if one in
+# features.model_columns looks leaky. It never changes the model inputs.
+# A feature is flagged when BOTH:
+#   1. purity: some region of it (>= min_region_share of rows) has
+#      >= purity_threshold of rows needing maintenance, AND
+#   2. lift: adding it to the raw sensors raises the CV score by > max_lift.
+# Purity alone is not enough: temperature > 90 is also 100% "maintenance",
+# but that is real sensor signal and adds no lift on top of the sensors.
+# Results: saved_model/results/leakage_report.csv
+leakage_check:
+  enabled: true              # false = skip the check and its report (~25 s faster)
+  purity_threshold: 0.95
+  min_region_share: 0.01     # ignore tiny pure pockets (< 1% of rows)
+  # Measured F1 lift: machine_status +0.36, failure_type +0.30, RUL +0.12,
+  # anomaly_flag / downtime_risk +0.05 | engineered sensor features ~0.00.
+  # 0.02 flags all five derived columns. Chosen after seeing these values, so treat
+  # it as supporting evidence. The main reason to exclude them is the target rule.
+  max_lift: 0.02
+  cv_folds: 3
 
 # -----------------------------------------------------------------------------
 # 6. Train / test split and cross-validation  (EDA §5, §12)
@@ -78,60 +116,68 @@ cv:
   n_splits: 5                # StratifiedKFold on the training set
   shuffle: true
   random_state: 42
-  scoring: recall            # metric GridSearchCV optimises: recall | f1 | average_precision
+  # Metric GridSearchCV optimises: f1 | recall | average_precision.
+  # f1 balances recall and precision. Pure recall is easy to "game": a model
+  # that predicts "maintenance" for everything scores recall = 1.0.
+  scoring: f1
   n_jobs: -1                 # use all CPU cores
 
 # -----------------------------------------------------------------------------
 # 7. Models
 # -----------------------------------------------------------------------------
-# Each model has: enabled flag, whether it needs feature scaling, fixed params,
-# and a param_grid for GridSearchCV. Grid keys use the "model__" prefix because
-# the model is the step named "model" inside the sklearn Pipeline.
+# Each model has: enabled flag, fixed params, and a param_grid for GridSearchCV.
+# Grid keys use the "model__" prefix because the model is the step named
+# "model" inside the sklearn Pipeline. Add other models' sections below.
 models:
-  logistic_regression:
+  random_forest:                       # src/random_forest.py
     enabled: true
-    scale_features: true     # linear model -> needs StandardScaler
+    params:
+      class_weight: balanced           # compensates for the ~80/20 class imbalance
+      random_state: 42
+      n_jobs: 1                        # GridSearchCV already runs folds in parallel (cv.n_jobs)
+    param_grid:
+      model__n_estimators: [100, 200]          # number of trees
+      model__max_depth: [5, 10, null]          # null = grow trees fully
+      model__min_samples_leaf: [1, 5, 20]      # larger = smoother, less overfitting
+
+  logistic_regression:                 # src/logistic_regression.py
+    enabled: true
     params:
       max_iter: 1000
-      class_weight: balanced
-      solver: liblinear
-    param_grid:
-      model__C: [0.01, 0.1, 1.0, 10.0]     # inverse regularisation strength
-      model__l1_ratio: [0.0, 1.0]          # 0 = L2 (ridge), 1 = L1 (lasso, can drop noise features)
-
-  random_forest:
-    enabled: true
-    scale_features: false    # tree model -> scaling not needed
-    params:
-      class_weight: balanced
       random_state: 42
-      n_jobs: -1
     param_grid:
-      model__n_estimators: [100, 200]
-      model__max_depth: [5, 10, null]
-      model__min_samples_leaf: [1, 5, 20]
+      model__C: [0.01, 0.1, 1, 10]             # smaller = stronger regularisation
+      model__class_weight: [null, balanced]    # let CV decide if re-weighting helps F1
 
-  gradient_boosting:
+  gradient_boost:                      # src/gradient_boost.py
     enabled: true
-    scale_features: false
     params:
+      max_iter: 400                    # upper limit; early stopping normally ends sooner
       random_state: 42
-      class_weight: balanced
+    # Covers the original baseline (31 leaves, min 50, l2 1.0) and
+    # experiment (63 leaves, min 30, l2 2.0) configurations.
     param_grid:
       model__learning_rate: [0.05, 0.1]
-      model__max_iter: [100, 200]
-      model__max_depth: [3, 6, null]
+      model__max_leaf_nodes: [31, 63]          # tree size
+      model__min_samples_leaf: [30, 50]        # larger = less overfitting
+      model__l2_regularization: [1.0, 2.0]
+      model__class_weight: [null, balanced]    # let CV decide if re-weighting helps F1
 
 # -----------------------------------------------------------------------------
 # 8. Evaluation
 # -----------------------------------------------------------------------------
 evaluation:
   metrics: [recall, precision, f1, roc_auc, average_precision, accuracy]
-  primary_metric: recall           # used to pick the best model
+  primary_metric: f1               # used to rank models; recall is reported alongside
   decision_threshold: 0.5          # lower it to trade precision for higher recall
+  # Metric for permutation importance. Must penalise both error types, so not
+  # recall (shuffling a feature can raise recall by predicting more positives).
+  importance_metric: average_precision
   save_confusion_matrix: true
+  save_precision_recall_curve: true   # one chart comparing all models (results/precision_recall_curve.png)
   save_feature_importance: true
   top_n_features: 10
+  permutation_repeats: 5           # repeats for permutation feature importance
 
 # -----------------------------------------------------------------------------
 # 9. Logging
