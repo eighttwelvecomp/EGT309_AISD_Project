@@ -27,6 +27,6 @@ services:
     container_name: pm-pipeline
     volumes:
       - ./data:/app/data
-      - ./saved_model:/app/saved_model
+      - ./saved_models:/app/saved_models
       - ./config.yaml:/app/config.yaml    # edit config without rebuilding the image
     command: ["bash", "run.sh"]
