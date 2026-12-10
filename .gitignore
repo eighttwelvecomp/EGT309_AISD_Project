@@ -1,0 +1,7 @@
+assistant_config.yaml
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
