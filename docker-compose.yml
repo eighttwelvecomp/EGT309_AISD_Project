@@ -19,7 +19,7 @@ services:
   # ---------------------------------------------------------------------------
   # Deployment: run the full ML pipeline once
   #   docker compose run --rm pipeline
-  # Trained models and results are written to ./saved_model on your PC.
+  # Trained models and results are written to ./saved_models on your PC.
   # ---------------------------------------------------------------------------
   pipeline:
     build: .
