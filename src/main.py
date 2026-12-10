@@ -36,17 +36,21 @@ def main() -> None:
     df = DataIngestor(config).load()
 
     logger.info("=== 2/4 Preprocessing ===")
-    X_train, X_test, y_train, y_test = DataPreprocessor(config).run(df)
+    preprocessor = DataPreprocessor(config)
+    X_train, X_test, y_train, y_test = preprocessor.run(df)
 
     logger.info("=== 3/4 Training ===")
-    # Each model has its own trainer file; add the others here as they are written.
+    # Each model has its own trainer file; only the enabled ones are trained.
+    trainer_classes = {
+        "random_forest": RandomForestTrainer,
+        "logistic_regression": LogisticRegressionTrainer,
+        "gradient_boost": GradientBoostTrainer,
+    }
     models = {}
-    if config["models"]["random_forest"]["enabled"]:
-        models["random_forest"] = RandomForestTrainer(config).run(X_train, y_train)
-    if config["models"]["logistic_regression"]["enabled"]:
-        models["logistic_regression"] = LogisticRegressionTrainer(config).run(X_train, y_train)
-    if config["models"]["gradient_boost"]["enabled"]:
-        models["gradient_boost"] = GradientBoostTrainer(config).run(X_train, y_train)
+    for name, trainer_class in trainer_classes.items():
+        if config["models"][name]["enabled"]:
+            trainer = trainer_class(config)
+            models[name] = trainer.run(X_train, y_train)
     if not models:
         raise ValueError("No models enabled in config.yaml (set models.<name>.enabled: true)")
 
