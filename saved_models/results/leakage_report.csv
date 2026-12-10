@@ -1,0 +1,16 @@
+feature,max_purity,suspect,lift_f1,leaky,used_by_model,status
+machine_status,1.0,True,0.35594880389060723,True,False,excluded
+failure_type,1.0,True,0.30094561353017757,True,False,excluded
+predicted_remaining_life,1.0,True,0.11461907235415225,True,False,excluded
+anomaly_flag,1.0,True,0.050627985241000095,True,False,excluded
+downtime_risk,1.0,True,0.050627985241000095,True,False,excluded
+temp_over_90,1.0,True,0.004682313010480055,False,True,ok
+vib_over_80,1.0,True,0.00037835052444923356,False,True,ok
+temp_dist_to_limit,1.0,True,0.0,False,True,ok
+vib_dist_to_limit,1.0,True,0.0,False,True,ok
+temperature,1.0,False,,False,True,ok
+vibration,1.0,False,,False,True,ok
+humidity,0.24085365853658536,False,,False,True,ok
+pressure,0.2178932178932179,False,,False,True,ok
+energy_consumption,0.2222222222222222,False,,False,True,ok
+temperature_missing,0.1975143736570068,False,,False,True,ok
