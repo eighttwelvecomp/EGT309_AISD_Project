@@ -1,4 +1,5 @@
 """Random Forest model: build, tune with GridSearchCV and save."""
+import json
 import logging
 from pathlib import Path
 from typing import Any, Dict
@@ -31,6 +32,7 @@ class RandomForestTrainer:
         self.cv_cfg = config["cv"]
         self.impute_strategy = config["cleaning"]["temperature_impute_strategy"]
         self.model_path = Path(config["paths"]["model_dir"]) / f"{self.NAME}.joblib"
+        self.results_dir = Path(config["paths"]["results_dir"]) / self.NAME
         self.search: GridSearchCV | None = None
 
     def build_pipeline(self) -> Pipeline:
@@ -66,8 +68,16 @@ class RandomForestTrainer:
         joblib.dump(model, self.model_path)
         logger.info("Saved Random Forest to %s", self.model_path)
 
+    def save_tuning_results(self) -> None:
+        """Save the best hyperparameters found by the grid search to best_params.json."""
+        self.results_dir.mkdir(parents=True, exist_ok=True)
+        (self.results_dir / "best_params.json").write_text(json.dumps(self.search.best_params_, indent=2),
+                                                           encoding="utf-8")
+        logger.info("Saved best parameters to %s", self.results_dir / "best_params.json")
+
     def run(self, X: pd.DataFrame, y: pd.Series) -> Pipeline:
         """Tune, save and return the best Random Forest pipeline."""
         model = self.tune(X, y)
         self.save(model)
+        self.save_tuning_results()
         return model
