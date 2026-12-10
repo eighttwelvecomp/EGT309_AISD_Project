@@ -9,3 +9,5 @@ data/*.db
 EDA_V1.ipynb
 data/cleaned_machine_data.csv
 *.zip
+assistant_config.yaml
+.env
